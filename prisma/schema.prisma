@@ -1,0 +1,346 @@
+// RPP CRM Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User model for all CRM users
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  phone        String?
+  role         UserRole @default(MARKETING_EXECUTIVE)
+  zone         String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  // Relations
+  assignedLeads Lead[]
+  siteVisits    SiteVisit[]
+  routes        Route[]
+  conversions   Conversion[]
+  
+  @@map("users")
+}
+
+// Lead Bank - Centralized lead management
+model Lead {
+  id              String      @id @default(cuid())
+  leadId          String      @unique // L-0001 format
+  name            String
+  company         String?
+  phone           String
+  email           String?
+  address         String?
+  city            String?
+  state           String?
+  pincode         String?
+  zone            String?
+  source          LeadSource
+  requirement     String?
+  productCategory String?
+  priority        Priority    @default(MEDIUM)
+  status          LeadStatus  @default(NEW)
+  isFirstPitch    Boolean     @default(false)
+  pitchResult     PitchResult?
+  assignedToId    String?
+  assignedAt      DateTime?
+  nextFollowUp    DateTime?
+  lastFollowUp    DateTime?
+  notes           String?
+  isDuplicate     Boolean     @default(false)
+  duplicateOfId   String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  // Relations
+  assignedTo      User?       @relation(fields: [assignedToId], references: [id])
+  duplicateOf     Lead?       @relation("LeadDuplicates", fields: [duplicateOfId], references: [id])
+  duplicates      Lead[]      @relation("LeadDuplicates")
+  siteVisits      SiteVisit[]
+  followUps       FollowUp[]
+  disqualified    DisqualifiedLead?
+  conversion      Conversion?
+  
+  @@map("leads")
+}
+
+// Disqualified leads tracking
+model DisqualifiedLead {
+  id          String                @id @default(cuid())
+  leadId      String                @unique
+  lead        Lead                  @relation(fields: [leadId], references: [id])
+  reason      DisqualificationReason
+  attempts    Int                   @default(0)
+  notes       String?
+  retryDate   DateTime?
+  status      DisqualifiedStatus    @default(COLD)
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  
+  @@map("disqualified_leads")
+}
+
+// Site visit form by marketing executive
+model SiteVisit {
+  id              String    @id @default(cuid())
+  visitId         String    @unique // SV-0001 format
+  leadId          String
+  lead            Lead      @relation(fields: [leadId], references: [id])
+  executiveId     String
+  executive       User      @relation(fields: [executiveId], references: [id])
+  visitDate       DateTime
+  requirement     String?
+  budget          Float?
+  sitePhotos      String?   // JSON string of image URLs
+  clientNeeds     String?
+  quotationAmount Float?
+  proofDocuments  String?   // JSON string of document URLs
+  nextFollowUp    DateTime?
+  status          VisitStatus @default(PLANNED)
+  checkInTime     DateTime?
+  checkOutTime    DateTime?
+  notes           String?
+  submittedForApproval Boolean @default(false)
+  approvedAt      DateTime?
+  approvedBy      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  @@map("site_visits")
+}
+
+// Follow-up reminders
+model FollowUp {
+  id          String      @id @default(cuid())
+  leadId      String
+  lead        Lead        @relation(fields: [leadId], references: [id])
+  scheduledAt DateTime
+  completedAt DateTime?
+  notes       String?
+  status      FollowUpStatus @default(SCHEDULED)
+  type        FollowUpType @default(CALL)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  
+  @@map("follow_ups")
+}
+
+// Client conversion tracking
+model Conversion {
+  id              String          @id @default(cuid())
+  leadId          String          @unique
+  lead            Lead            @relation(fields: [leadId], references: [id])
+  conversionDate  DateTime
+  clientType      ClientType
+  orderValue      Float?
+  products        String?         // JSON string of products
+  executiveId     String?
+  convertedBy     User?           @relation(fields: [executiveId], references: [id])
+  conversionNotes String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  
+  // Relations
+  order           Order?
+  
+  @@map("conversions")
+}
+
+// Order management
+model Order {
+  id              String      @id @default(cuid())
+  orderId         String      @unique // ORD-0001 format
+  conversionId    String      @unique
+  conversion      Conversion  @relation(fields: [conversionId], references: [id])
+  clientType      ClientType
+  status          OrderStatus @default(PENDING)
+  totalAmount     Float
+  products        String?     // JSON string of products
+  deliveryDate    DateTime?
+  paymentStatus   PaymentStatus @default(PENDING)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  // Relations
+  dealership      Dealership?
+  
+  @@map("orders")
+}
+
+// Dealership client documentation
+model Dealership {
+  id              String      @id @default(cuid())
+  orderId         String      @unique
+  order           Order       @relation(fields: [orderId], references: [id])
+  panCard         String      // URL
+  gstCertificate  String      // URL
+  addressProof    String      // URL
+  sitePhotos      String?     // JSON string of URLs
+  businessDocs    String?     // JSON string of URLs
+  verificationStatus VerificationStatus @default(PENDING)
+  verifiedBy      String?
+  verifiedAt      DateTime?
+  rejectionReason String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  @@map("dealerships")
+}
+
+// Route planning for marketing executives
+model Route {
+  id          String    @id @default(cuid())
+  routeId     String    @unique // R-0001 format
+  executiveId String
+  executive   User      @relation(fields: [executiveId], references: [id])
+  routeDate   DateTime
+  name        String
+  nodes       String    // JSON array of node data
+  totalDistance Float?  // in km
+  estimatedTime  Int?   // in minutes
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  @@map("routes")
+}
+
+// Notifications
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      NotificationType
+  entityId  String?          // Lead ID, FollowUp ID, etc.
+  entityUrl String?          // URL to redirect to
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+  
+  @@map("notifications")
+}
+
+// Enums
+enum UserRole {
+  ADMIN
+  BACKEND_TEAM
+  MARKETING_EXECUTIVE
+  MANAGER
+  VIEWER
+}
+
+enum LeadSource {
+  INDIAMART
+  FACEBOOK
+  WEBSITE
+  CUSTOMER_CARE
+  SOCIAL_MEDIA
+  FIELD_VISIT
+  REFERRAL
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  QUOTATION_SENT
+  NEGOTIATION
+  CLOSED_WON
+  CLOSED_LOST
+  DISQUALIFIED
+}
+
+enum PitchResult {
+  YES_REQUIREMENT
+  NO_REQUIREMENT
+  NOT_CONTACTED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum DisqualificationReason {
+  NO_RESPONSE
+  NOT_INTERESTED
+  WRONG_NUMBER
+  BUDGET_ISSUE
+  ALREADY_CONVERTED
+  OTHER
+}
+
+enum DisqualifiedStatus {
+  COLD
+  FOLLOWUP_LATER
+  PERMANENTLY_CLOSED
+}
+
+enum VisitStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum FollowUpStatus {
+  SCHEDULED
+  COMPLETED
+  MISSED
+  CANCELLED
+}
+
+enum FollowUpType {
+  CALL
+  EMAIL
+  WHATSAPP
+  VISIT
+}
+
+enum ClientType {
+  SINGLE_ORDER
+  DEALERSHIP
+}
+
+enum OrderStatus {
+  PENDING
+  APPROVED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PARTIAL
+  COMPLETED
+  FAILED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  REVERIFY
+}
+
+enum NotificationType {
+  NEW_LEAD
+  FOLLOW_UP_REMINDER
+  LEAD_ASSIGNED
+  APPROVAL_NEEDED
+  QUOTATION_SENT
+  ORDER_UPDATE
+}
